@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบติดตามคำร้องนักศึกษา</title>
+  
+  <!-- ฟอนต์ภาษาไทย Sarabun และ Prompt จาก Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+  
+  <!-- Tailwind CSS จาก CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Supabase JS v2 จาก CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Sarabun', 'sans-serif'],
+            heading: ['Prompt', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      font-family: 'Sarabun', sans-serif;
+      background-color: #f8fafc;
+    }
+    h1, h2, h3, h4, .font-heading {
+      font-family: 'Prompt', sans-serif;
+    }
+    /* ปรับแต่ง Scrollbar ให้ดูสะอาดตา */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- แถบแจ้งเตือนการตั้งค่า (แสดงเมื่อยังไม่ได้ใส่ SUPABASE_URL หรือ SUPABASE_KEY) -->
+  <div id="configBanner" class="hidden bg-amber-50 border-b border-amber-300 px-4 py-3 text-amber-900">
+    <div class="max-w-7xl mx-auto flex items-start sm:items-center gap-3">
+      <svg class="w-6 h-6 text-amber-600 shrink-0 mt-0.5 sm:mt-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+      </svg>
+      <div class="text-sm">
+        <p class="font-semibold font-heading">ยังไม่ได้ตั้งค่าการเชื่อมต่อ Supabase</p>
+        <p class="text-amber-800 mt-0.5">กรุณาเปิดไฟล์ <code class="bg-amber-100 px-1.5 py-0.5 rounded font-mono text-xs">index.html</code> และระบุค่า <code class="bg-amber-100 px-1.5 py-0.5 rounded font-mono text-xs">SUPABASE_URL</code> (ขึ้นต้นด้วย https://) และ <code class="bg-amber-100 px-1.5 py-0.5 rounded font-mono text-xs">SUPABASE_KEY</code> ที่ส่วนบนสุดของแท็ก <code class="bg-amber-100 px-1.5 py-0.5 rounded font-mono text-xs">&lt;script&gt;</code></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold text-slate-900 leading-tight">ระบบติดตามคำร้องนักศึกษา</h1>
+          <p class="text-xs text-slate-500 hidden sm:block">จัดการและตรวจสอบสถานะคำร้องทางวิชาการออนไลน์</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btnRefresh" type="button" onclick="fetchRequests()" title="รีเฟรชข้อมูล"
+          class="p-2.5 text-slate-600 hover:text-indigo-600 hover:bg-slate-100 rounded-xl transition-colors border border-slate-200 bg-white">
+          <svg id="refreshIcon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+        </button>
+        <button id="btnOpenAdd" type="button" onclick="openFormModal()"
+          class="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-heading font-medium text-sm px-4 py-2.5 rounded-xl shadow-sm transition-all cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+          </svg>
+          <span>เพิ่มคำร้องใหม่</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- กล่องแจ้งเตือนข้อผิดพลาด / สถานะการทำงาน (Toast / Alert Area) -->
+    <div id="alertContainer" class="hidden rounded-2xl p-4 border shadow-sm transition-all" role="alert">
+      <div class="flex items-start gap-3">
+        <div id="alertIcon" class="shrink-0 mt-0.5"></div>
+        <div class="flex-1 text-sm">
+          <h3 id="alertTitle" class="font-heading font-semibold"></h3>
+          <p id="alertMessage" class="mt-1 break-words"></p>
+        </div>
+        <button type="button" onclick="hideAlert()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 1. การ์ดสรุปจำนวนคำร้องแยกตามสถานะ -->
+    <section aria-label="สรุปจำนวนคำร้อง" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <!-- ทั้งหมด -->
+      <div onclick="setStatusFilter('ทั้งหมด')" class="cursor-pointer bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm hover:border-indigo-300 transition-all group">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-medium text-slate-500 group-hover:text-indigo-600 transition-colors">คำร้องทั้งหมด</span>
+          <div class="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center group-hover:bg-indigo-50 group-hover:text-indigo-600 transition-colors">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+            </svg>
+          </div>
+        </div>
+        <p id="statTotal" class="mt-3 text-2xl sm:text-3xl font-heading font-bold text-slate-900">0</p>
+      </div>
+
+      <!-- รอดำเนินการ -->
+      <div onclick="setStatusFilter('รอดำเนินการ')" class="cursor-pointer bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm hover:border-amber-300 transition-all group">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-medium text-slate-500 group-hover:text-amber-600 transition-colors">รอดำเนินการ</span>
+          <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+          </div>
+        </div>
+        <p id="statPending" class="mt-3 text-2xl sm:text-3xl font-heading font-bold text-amber-600">0</p>
+      </div>
+
+      <!-- กำลังดำเนินการ -->
+      <div onclick="setStatusFilter('กำลังดำเนินการ')" class="cursor-pointer bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm hover:border-blue-300 transition-all group">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-medium text-slate-500 group-hover:text-blue-600 transition-colors">กำลังดำเนินการ</span>
+          <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+            </svg>
+          </div>
+        </div>
+        <p id="statInProgress" class="mt-3 text-2xl sm:text-3xl font-heading font-bold text-blue-600">0</p>
+      </div>
+
+      <!-- เสร็จสิ้น -->
+      <div onclick="setStatusFilter('เสร็จสิ้น')" class="cursor-pointer bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm hover:border-emerald-300 transition-all group">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-medium text-slate-500 group-hover:text-emerald-600 transition-colors">เสร็จสิ้น</span>
+          <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+          </div>
+        </div>
+        <p id="statCompleted" class="mt-3 text-2xl sm:text-3xl font-heading font-bold text-emerald-600">0</p>
+      </div>
+    </section>
+
+    <!-- 2. ช่องค้นหาและตัวกรองตามสถานะ -->
+    <section class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+      <div class="relative flex-1">
+        <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+          </svg>
+        </div>
+        <input type="text" id="searchInput" oninput="applyFilters()"
+          placeholder="ค้นหาจากรหัสนักศึกษา หรือ ชื่อ-นามสกุล..."
+          class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all">
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <label for="statusFilter" class="text-sm font-medium text-slate-600 whitespace-nowrap">สถานะ:</label>
+        <select id="statusFilter" onchange="applyFilters()"
+          class="w-full sm:w-48 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all cursor-pointer">
+          <option value="ทั้งหมด">ทั้งหมด</option>
+          <option value="รอดำเนินการ">รอดำเนินการ</option>
+          <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
+          <option value="เสร็จสิ้น">เสร็จสิ้น</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- 3. ตารางแสดงรายการคำร้อง -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <!-- สถานะกำลังโหลด -->
+      <div id="loadingState" class="py-16 px-4 text-center">
+        <div class="inline-block w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin"></div>
+        <p class="mt-3 text-sm font-medium text-slate-600">กำลังโหลดข้อมูลคำร้อง...</p>
+      </div>
+
+      <!-- สถานะไม่พบข้อมูล -->
+      <div id="emptyState" class="hidden py-16 px-4 text-center">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+          </svg>
+        </div>
+        <h3 class="text-base font-heading font-semibold text-slate-800">ไม่พบรายการคำร้อง</h3>
+        <p class="text-sm text-slate-500 mt-1">ยังไม่มีข้อมูลคำร้องในระบบ หรือไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา</p>
+      </div>
+
+      <!-- ตารางข้อมูล (Responsive Wrapper) -->
+      <div id="tableWrapper" class="hidden overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-xs font-heading font-semibold text-slate-600 uppercase tracking-wider">
+              <th class="py-3.5 px-4 whitespace-nowrap">วันที่ยื่นคำร้อง</th>
+              <th class="py-3.5 px-4 whitespace-nowrap">รหัสนักศึกษา</th>
+              <th class="py-3.5 px-4 whitespace-nowrap">ชื่อ-นามสกุล</th>
+              <th class="py-3.5 px-4 whitespace-nowrap">ประเภทคำร้อง</th>
+              <th class="py-3.5 px-4 min-w-[200px]">รายละเอียด</th>
+              <th class="py-3.5 px-4 whitespace-nowrap">สถานะ</th>
+              <th class="py-3.5 px-4 whitespace-nowrap text-center">เอกสารแนบ</th>
+              <th class="py-3.5 px-4 whitespace-nowrap text-right">จัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="requestsTableBody" class="divide-y divide-slate-200 text-sm">
+            <!-- แถวข้อมูลจะถูกสร้างด้วย JavaScript -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 py-4 mt-8">
+    <div class="max-w-7xl mx-auto px-4 text-center text-xs text-slate-500">
+      ระบบติดตามคำร้องนักศึกษา &copy; 2569 — พัฒนาด้วย HTML, Tailwind CSS และ Supabase
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: เพิ่ม / แก้ไขคำร้อง                                             -->
+  <!-- ===================================================================== -->
+  <div id="formModal" class="fixed inset-0 z-50 hidden overflow-y-auto" aria-labelledby="modalTitle" role="dialog" aria-modal="true">
+    <!-- Backdrop -->
+    <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity" onclick="closeFormModal()"></div>
+
+    <div class="flex min-h-full items-center justify-center p-4">
+      <div class="relative w-full max-w-lg bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden transform transition-all">
+        <!-- Modal Header -->
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+          <h3 id="modalTitle" class="text-lg font-heading font-bold text-slate-900">เพิ่มคำร้องใหม่</h3>
+          <button type="button" onclick="closeFormModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-xl hover:bg-slate-200/60 transition-colors">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Modal Form -->
+        <form id="requestForm" onsubmit="handleFormSubmit(event)" class="p-6 space-y-4">
+          <input type="hidden" id="editId" value="">
+          <input type="hidden" id="existingFilePath" value="">
+
+          <!-- แจ้งเตือนภายใน Modal (เช่น ไฟล์ไม่ถูกต้อง) -->
+          <div id="modalError" class="hidden rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-700 flex items-start gap-2.5">
+            <svg class="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            <span id="modalErrorText"></span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- รหัสนักศึกษา -->
+            <div>
+              <label for="studentCode" class="block text-sm font-medium text-slate-700 mb-1">
+                รหัสนักศึกษา <span class="text-red-500">*</span>
+              </label>
+              <input type="text" id="studentCode" required placeholder="เช่น 6601012345"
+                class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+
+            <!-- ชื่อ-นามสกุล -->
+            <div>
+              <label for="studentName" class="block text-sm font-medium text-slate-700 mb-1">
+                ชื่อ-นามสกุล <span class="text-red-500">*</span>
+              </label>
+              <input type="text" id="studentName" required placeholder="เช่น นายสมชาย ใจดี"
+                class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- ประเภทคำร้อง -->
+            <div>
+              <label for="requestType" class="block text-sm font-medium text-slate-700 mb-1">
+                ประเภทคำร้อง <span class="text-red-500">*</span>
+              </label>
+              <select id="requestType" required
+                class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                <option value="ขอใบรับรอง">ขอใบรับรอง</option>
+                <option value="ลงทะเบียนล่าช้า">ลงทะเบียนล่าช้า</option>
+                <option value="ถอนรายวิชา">ถอนรายวิชา</option>
+                <option value="ลาพักการศึกษา">ลาพักการศึกษา</option>
+                <option value="อื่นๆ">อื่นๆ</option>
+              </select>
+            </div>
+
+            <!-- สถานะคำร้อง -->
+            <div>
+              <label for="status" class="block text-sm font-medium text-slate-700 mb-1">
+                สถานะ <span class="text-red-500">*</span>
+              </label>
+              <select id="status" required
+                class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                <option value="รอดำเนินการ">รอดำเนินการ</option>
+                <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
+                <option value="เสร็จสิ้น">เสร็จสิ้น</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- รายละเอียด -->
+          <div>
+            <label for="detail" class="block text-sm font-medium text-slate-700 mb-1">
+              รายละเอียดคำร้อง
+            </label>
+            <textarea id="detail" rows="3" placeholder="ระบุเหตุผลหรือรายละเอียดเพิ่มเติม..."
+              class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"></textarea>
+          </div>
+
+          <!-- ช่องแนบไฟล์ PDF -->
+          <div>
+            <label for="pdfFile" class="block text-sm font-medium text-slate-700 mb-1">
+              แนบเอกสารประกอบ (เฉพาะไฟล์ PDF ขนาดไม่เกิน 5 MB)
+            </label>
+            
+            <!-- แสดงไฟล์เดิมกรณีแก้ไข -->
+            <div id="currentFileBox" class="hidden mb-2 p-2.5 bg-indigo-50 border border-indigo-200 rounded-xl flex items-center justify-between text-xs">
+              <div class="flex items-center gap-2 text-indigo-800 truncate">
+                <svg class="w-4 h-4 shrink-0 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+                </svg>
+                <span class="truncate">มีไฟล์แนบเดิมอยู่แล้ว</span>
+              </div>
+              <a id="currentFileLink" href="#" target="_blank" rel="noopener noreferrer"
+                class="shrink-0 font-semibold text-indigo-600 hover:text-indigo-800 underline ml-2">
+                เปิดดูไฟล์เดิม
+              </a>
+            </div>
+
+            <input type="file" id="pdfFile" accept="application/pdf,.pdf" onchange="validateSelectedFile(this)"
+              class="block w-full text-sm text-slate-600
+              file:mr-3 file:py-2 file:px-4
+              file:rounded-xl file:border-0
+              file:text-sm file:font-medium
+              file:bg-indigo-50 file:text-indigo-700
+              hover:file:bg-indigo-100 file:cursor-pointer
+              border border-slate-300 rounded-xl p-1.5 bg-slate-50">
+            <p class="mt-1 text-xs text-slate-500">ระบบจะเปลี่ยนชื่อไฟล์อัตโนมัติเป็นรหัสนักศึกษาเพื่อป้องกันปัญหาภาษาไทย (หากอัปโหลดไฟล์ใหม่ ระบบจะลบไฟล์เดิมออก)</p>
+          </div>
+
+          <!-- ปุ่มควบคุมใน Modal -->
+          <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
+            <button type="button" id="btnCancelModal" onclick="closeFormModal()"
+              class="px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors">
+              ยกเลิก
+            </button>
+            <button type="submit" id="btnSubmitForm"
+              class="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-heading font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 disabled:cursor-not-allowed rounded-xl shadow-sm transition-colors">
+              <svg id="submitSpinner" class="hidden w-4 h-4 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              <span id="submitBtnText">บันทึกคำร้อง</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: ยืนยันการลบคำร้อง                                             -->
+  <!-- ===================================================================== -->
+  <div id="deleteModal" class="fixed inset-0 z-50 hidden overflow-y-auto" aria-labelledby="deleteModalTitle" role="dialog" aria-modal="true">
+    <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity" onclick="closeDeleteModal()"></div>
+
+    <div class="flex min-h-full items-center justify-center p-4">
+      <div class="relative w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 p-6 transform transition-all">
+        <div class="flex items-start gap-4">
+          <div class="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+            </svg>
+          </div>
+          <div class="flex-1">
+            <h3 id="deleteModalTitle" class="text-lg font-heading font-bold text-slate-900">ยืนยันการลบคำร้อง</h3>
+            <p id="deleteModalDesc" class="mt-1.5 text-sm text-slate-600">
+              คุณต้องการลบคำร้องนี้ใช่หรือไม่? การดำเนินการนี้ไม่สามารถย้อนกลับได้ และไฟล์แนบที่เกี่ยวข้องจะถูกลบออกจากระบบด้วย
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-6 flex items-center justify-end gap-2.5">
+          <button type="button" id="btnCancelDelete" onclick="closeDeleteModal()"
+            class="px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors">
+            ยกเลิก
+          </button>
+          <button type="button" id="btnConfirmDelete" onclick="confirmDeleteRequest()"
+            class="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-heading font-medium text-white bg-red-600 hover:bg-red-700 disabled:bg-red-400 disabled:cursor-not-allowed rounded-xl shadow-sm transition-colors">
+            <svg id="deleteSpinner" class="hidden w-4 h-4 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span id="deleteBtnText">ยืนยันการลบ</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- JAVASCRIPT LOGIC                                                      -->
+  <!-- ===================================================================== -->
+  <script>
+    // =========================================================================
+    // การตั้งค่า SUPABASE (กรุณากรอกค่าของโปรเจกต์คุณด้านล่างนี้)
+    // =========================================================================
+    const SUPABASE_URL = 'https://dnffdlcgfvrucctvvypy.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_SjPzjc1_bX3sGg56pXOrzg_0tFHkwvq';
+
+    // ตัวแปรส่วนกลางของแอปพลิเคชัน
+    let supabaseClient = null;
+    let allRequests = [];
+    let deleteTarget = { id: null, filePath: null };
+    const BUCKET_NAME = 'attachments';
+    const TABLE_NAME = 'requests';
+    const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+
+    // ตรวจสอบการตั้งค่าเมื่อโหลดหน้าเว็บ
+    document.addEventListener('DOMContentLoaded', () => {
+      if (!isSupabaseConfigured()) {
+        document.getElementById('configBanner').classList.remove('hidden');
+        document.getElementById('loadingState').classList.add('hidden');
+        document.getElementById('emptyState').classList.remove('hidden');
+        return;
+      }
+
+      try {
+        supabaseClient = window.supabase.createClient(SUPABASE_URL.trim(), SUPABASE_KEY.trim());
+        fetchRequests();
+      } catch (err) {
+        showAlert('error', 'ไม่สามารถเริ่มต้นการเชื่อมต่อ Supabase ได้', err.message);
+        document.getElementById('loadingState').classList.add('hidden');
+      }
+    });
+
+    /**
+     * ตรวจสอบว่าตั้งค่า SUPABASE_URL (ขึ้นต้นด้วย https://) และ SUPABASE_KEY แล้วหรือยัง
+     */
+    function isSupabaseConfigured() {
+      return typeof SUPABASE_URL === 'string' &&
+             SUPABASE_URL.trim().startsWith('https://') &&
+             typeof SUPABASE_KEY === 'string' &&
+             SUPABASE_KEY.trim() !== '';
+    }
+
+    // =========================================================================
+    // 1. ดึงข้อมูลคำร้องทั้งหมด (Read)
+    // =========================================================================
+    async function fetchRequests() {
+      if (!supabaseClient) {
+        showAlert('warning', 'ยังไม่ได้ตั้งค่า Supabase', 'กรุณาระบุ SUPABASE_URL และ SUPABASE_KEY ในโค้ดก่อนใช้งาน');
+        return;
+      }
+
+      setLoading(true);
+      hideAlert();
+
+      try {
+        const { data, error } = await supabaseClient
+          .from(TABLE_NAME)
+          .select('*')
+          .order('created_at', { ascending: false });
+
+        if (error) throw error;
+
+        allRequests = data || [];
+        updateSummaryCards();
+        applyFilters();
+      } catch (err) {
+        console.error('Fetch error:', err);
+        showAlert('error', 'เกิดข้อผิดพลาดในการโหลดข้อมูลคำร้อง', err.message || 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้');
+        document.getElementById('tableWrapper').classList.add('hidden');
+        document.getElementById('emptyState').classList.remove('hidden');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    /**
+     * อัปเดตตัวเลขในการ์ดสรุปสถานะด้านบน
+     */
+    function updateSummaryCards() {
+      const total = allRequests.length;
+      const pending = allRequests.filter(r => r.status === 'รอดำเนินการ').length;
+      const inProgress = allRequests.filter(r => r.status === 'กำลังดำเนินการ').length;
+      const completed = allRequests.filter(r => r.status === 'เสร็จสิ้น').length;
+
+      document.getElementById('statTotal').textContent = total.toLocaleString('th-TH');
+      document.getElementById('statPending').textContent = pending.toLocaleString('th-TH');
+      document.getElementById('statInProgress').textContent = inProgress.toLocaleString('th-TH');
+      document.getElementById('statCompleted').textContent = completed.toLocaleString('th-TH');
+    }
+
+    /**
+     * เปลี่ยนตัวกรองสถานะเมื่อคลิกที่การ์ดสรุป
+     */
+    function setStatusFilter(status) {
+      document.getElementById('statusFilter').value = status;
+      applyFilters();
+    }
+
+    /**
+     * กรองข้อมูลตามคำค้นหาและสถานะ แล้วแสดงผลในตาราง
+     */
+    function applyFilters() {
+      const keyword = document.getElementById('searchInput').value.trim().toLowerCase();
+      const statusFilter = document.getElementById('statusFilter').value;
+
+      const filtered = allRequests.filter(item => {
+        const matchStatus = statusFilter === 'ทั้งหมด' || item.status === statusFilter;
+        const code = (item.student_code || '').toLowerCase();
+        const name = (item.student_name || '').toLowerCase();
+        const matchKeyword = !keyword || code.includes(keyword) || name.includes(keyword);
+        return matchStatus && matchKeyword;
+      });
+
+      renderTable(filtered);
+    }
+
+    /**
+     * วาดตารางแสดงรายการคำร้อง
+     */
+    function renderTable(requests) {
+      const tbody = document.getElementById('requestsTableBody');
+      const tableWrapper = document.getElementById('tableWrapper');
+      const emptyState = document.getElementById('emptyState');
+
+      tbody.innerHTML = '';
+
+      if (!requests || requests.length === 0) {
+        tableWrapper.classList.add('hidden');
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      tableWrapper.classList.remove('hidden');
+
+      requests.forEach(req => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50/80 transition-colors';
+
+        // สร้างลิงก์เปิดไฟล์จาก getPublicUrl หากมี file_path
+        let fileButtonHtml = '<span class="text-slate-400 text-xs">- ไม่มีไฟล์ -</span>';
+        if (req.file_path && supabaseClient) {
+          const { data: urlData } = supabaseClient.storage
+            .from(BUCKET_NAME)
+            .getPublicUrl(req.file_path);
+
+          if (urlData && urlData.publicUrl) {
+            fileButtonHtml = `
+              <a href="${escapeHtml(urlData.publicUrl)}" target="_blank" rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+                </svg>
+                เปิดไฟล์
+              </a>
+            `;
+          }
+        }
+
+        tr.innerHTML = `
+          <td class="py-3.5 px-4 whitespace-nowrap text-slate-600 text-xs sm:text-sm">
+            ${formatThaiDateTime(req.created_at)}
+          </td>
+          <td class="py-3.5 px-4 whitespace-nowrap font-mono font-medium text-slate-900">
+            ${escapeHtml(req.student_code)}
+          </td>
+          <td class="py-3.5 px-4 whitespace-nowrap font-medium text-slate-800">
+            ${escapeHtml(req.student_name)}
+          </td>
+          <td class="py-3.5 px-4 whitespace-nowrap text-slate-700">
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700">
+              ${escapeHtml(req.request_type)}
+            </span>
+          </td>
+          <td class="py-3.5 px-4 text-slate-600 max-w-xs">
+            <div class="line-clamp-2" title="${escapeHtml(req.detail || '')}">
+              ${req.detail ? escapeHtml(req.detail) : '<span class="text-slate-400 italic">ไม่ระบุรายละเอียด</span>'}
+            </div>
+          </td>
+          <td class="py-3.5 px-4 whitespace-nowrap">
+            ${getStatusBadgeHtml(req.status)}
+          </td>
+          <td class="py-3.5 px-4 whitespace-nowrap text-center">
+            ${fileButtonHtml}
+          </td>
+          <td class="py-3.5 px-4 whitespace-nowrap text-right">
+            <div class="inline-flex items-center justify-end gap-1.5">
+              <button type="button" onclick="openEditModal('${req.id}')" title="แก้ไขคำร้อง"
+                class="p-2 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                </svg>
+              </button>
+              <button type="button" onclick="openDeleteModal('${req.id}')" title="ลบคำร้อง"
+                class="p-2 text-slate-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                </svg>
+              </button>
+            </div>
+          </td>
+        `;
+
+        tbody.appendChild(tr);
+      });
+    }
+
+    // =========================================================================
+    // 2. การจัดการ Modal เพิ่ม / แก้ไขคำร้อง (Create & Update)
+    // =========================================================================
+    function openFormModal() {
+      if (!isSupabaseConfigured()) {
+        showAlert('warning', 'ยังไม่ได้ตั้งค่า Supabase', 'กรุณาระบุ SUPABASE_URL และ SUPABASE_KEY ในโค้ดก่อนเพิ่มคำร้อง');
+        return;
+      }
+
+      hideModalError();
+      document.getElementById('requestForm').reset();
+      document.getElementById('editId').value = '';
+      document.getElementById('existingFilePath').value = '';
+      document.getElementById('currentFileBox').classList.add('hidden');
+      document.getElementById('modalTitle').textContent = 'เพิ่มคำร้องใหม่';
+      document.getElementById('submitBtnText').textContent = 'บันทึกคำร้อง';
+      
+      document.getElementById('formModal').classList.remove('hidden');
+    }
+
+    function openEditModal(id) {
+      const item = allRequests.find(r => String(r.id) === String(id));
+      if (!item) return;
+
+      hideModalError();
+      document.getElementById('requestForm').reset();
+      document.getElementById('editId').value = item.id;
+      document.getElementById('existingFilePath').value = item.file_path || '';
+      
+      document.getElementById('studentCode').value = item.student_code || '';
+      document.getElementById('studentName').value = item.student_name || '';
+      document.getElementById('requestType').value = item.request_type || 'ขอใบรับรอง';
+      document.getElementById('status').value = item.status || 'รอดำเนินการ';
+      document.getElementById('detail').value = item.detail || '';
+
+      // แสดงลิงก์ไฟล์เดิมถ้ามี
+      const currentFileBox = document.getElementById('currentFileBox');
+      if (item.file_path && supabaseClient) {
+        const { data: urlData } = supabaseClient.storage
+          .from(BUCKET_NAME)
+          .getPublicUrl(item.file_path);
+        document.getElementById('currentFileLink').href = urlData.publicUrl;
+        currentFileBox.classList.remove('hidden');
+      } else {
+        currentFileBox.classList.add('hidden');
+      }
+
+      document.getElementById('modalTitle').textContent = 'แก้ไขข้อมูลคำร้อง';
+      document.getElementById('submitBtnText').textContent = 'บันทึกการแก้ไข';
+      document.getElementById('formModal').classList.remove('hidden');
+    }
+
+    function closeFormModal() {
+      document.getElementById('formModal').classList.add('hidden');
+    }
+
+    /**
+     * ตรวจสอบไฟล์ PDF ที่ผู้ใช้เลือกทันที
+     */
+    function validateSelectedFile(input) {
+      hideModalError();
+      const file = input.files[0];
+      if (!file) return true;
+
+      const isPdfType = file.type === 'application/pdf';
+      const isPdfExt = file.name.toLowerCase().endsWith('.pdf');
+
+      if (!isPdfType && !isPdfExt) {
+        showModalError('รูปแบบไฟล์ไม่ถูกต้อง กรุณาเลือกเฉพาะไฟล์นามสกุล .pdf เท่านั้น');
+        input.value = '';
+        return false;
+      }
+
+      if (file.size > MAX_FILE_SIZE) {
+        showModalError('ขนาดไฟล์เกินกำหนด (สูงสุดไม่เกิน 5 MB) กรุณาลดขนาดไฟล์แล้วลองใหม่');
+        input.value = '';
+        return false;
+      }
+
+      return true;
+    }
+
+    /**
+     * บันทึกข้อมูลคำร้อง (ทั้งกรณีเพิ่มใหม่และแก้ไข)
+     */
+    async function handleFormSubmit(event) {
+      event.preventDefault();
+      hideModalError();
+
+      if (!supabaseClient) {
+        showModalError('ยังไม่ได้เชื่อมต่อ Supabase กรุณาตรวจสอบการตั้งค่า');
+        return;
+      }
+
+      const editId = document.getElementById('editId').value.trim();
+      const oldFilePath = document.getElementById('existingFilePath').value.trim();
+      const studentCode = document.getElementById('studentCode').value.trim();
+      const studentName = document.getElementById('studentName').value.trim();
+      const requestType = document.getElementById('requestType').value;
+      const status = document.getElementById('status').value;
+      const detail = document.getElementById('detail').value.trim();
+      const fileInput = document.getElementById('pdfFile');
+      const selectedFile = fileInput.files[0];
+
+      if (!studentCode || !studentName) {
+        showModalError('กรุณากรอกรหัสนักศึกษาและชื่อ-นามสกุลให้ครบถ้วน');
+        return;
+      }
+
+      if (selectedFile && !validateSelectedFile(fileInput)) {
+        return;
+      }
+
+      // ปิดปุ่มระหว่างกำลังทำงาน
+      setSubmitting(true, selectedFile ? 'กำลังอัปโหลดไฟล์...' : 'กำลังบันทึกข้อมูล...');
+
+      let finalFilePath = oldFilePath || null;
+      let newlyUploadedPath = null;
+
+      try {
+        // 1. หากมีการแนบไฟล์ใหม่ ให้อัปโหลดไปยัง Storage ก่อน
+        if (selectedFile) {
+          // ทำความสะอาดรหัสนักศึกษาให้เหลือเฉพาะตัวอักษรภาษาอังกฤษ ตัวเลข ขีดกลาง/ล่าง เพื่อป้องกันชื่อไฟล์มีอักขระต้องห้าม
+          const safeCode = studentCode.replace(/[^a-zA-Z0-9_-]/g, '') || 'student';
+          const newFileName = `${safeCode}-${Date.now()}.pdf`;
+
+          const { data: uploadData, error: uploadError } = await supabaseClient.storage
+            .from(BUCKET_NAME)
+            .upload(newFileName, selectedFile, {
+              contentType: 'application/pdf',
+              upsert: false
+            });
+
+          if (uploadError) {
+            throw new Error(`อัปโหลดไฟล์ไม่สำเร็จ: ${uploadError.message}`);
+          }
+
+          newlyUploadedPath = uploadData.path;
+          finalFilePath = newlyUploadedPath;
+        }
+
+        setSubmitting(true, 'กำลังบันทึกข้อมูล...');
+
+        // 2. บันทึกหรืออัปเดตข้อมูลลงตาราง requests
+        const payload = {
+          student_code: studentCode,
+          student_name: studentName,
+          request_type: requestType,
+          detail: detail,
+          status: status,
+          file_path: finalFilePath
+        };
+
+        if (editId) {
+          // โหมดแก้ไข
+          const { error: updateError } = await supabaseClient
+            .from(TABLE_NAME)
+            .update(payload)
+            .eq('id', editId);
+
+          if (updateError) {
+            // หากอัปเดตฐานข้อมูลพลาด ให้ลบไฟล์ใหม่ที่เพิ่งอัปโหลดออกเพื่อไม่ให้เป็นไฟล์ขยะ
+            if (newlyUploadedPath) {
+              await supabaseClient.storage.from(BUCKET_NAME).remove([newlyUploadedPath]);
+            }
+            throw new Error(`แก้ไขข้อมูลไม่สำเร็จ: ${updateError.message}`);
+          }
+
+          // หากอัปโหลดไฟล์ใหม่สำเร็จ และมีไฟล์เก่าอยู่ ให้ลบไฟล์เก่าออกจาก Storage
+          if (newlyUploadedPath && oldFilePath && oldFilePath !== newlyUploadedPath) {
+            const { error: removeOldError } = await supabaseClient.storage
+              .from(BUCKET_NAME)
+              .remove([oldFilePath]);
+
+            if (removeOldError) {
+              console.warn('ไม่สามารถลบไฟล์เก่าได้:', removeOldError.message);
+            }
+          }
+        } else {
+          // โหมดเพิ่มใหม่
+          const { error: insertError } = await supabaseClient
+            .from(TABLE_NAME)
+            .insert([payload]);
+
+          if (insertError) {
+            if (newlyUploadedPath) {
+              await supabaseClient.storage.from(BUCKET_NAME).remove([newlyUploadedPath]);
+            }
+            throw new Error(`บันทึกข้อมูลไม่สำเร็จ: ${insertError.message}`);
+          }
+        }
+
+        // สำเร็จ: ปิด Modal, โหลดข้อมูลใหม่ และแจ้งเตือน
+        closeFormModal();
+        await fetchRequests();
+        showAlert('success', editId ? 'แก้ไขคำร้องสำเร็จ' : 'เพิ่มคำร้องใหม่สำเร็จ', 'ระบบได้บันทึกข้อมูลคำร้องเรียบร้อยแล้ว');
+
+      } catch (err) {
+        console.error('Submit error:', err);
+        showModalError(err.message || 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ');
+      } finally {
+        setSubmitting(false, editId ? 'บันทึกการแก้ไข' : 'บันทึกคำร้อง');
+      }
+    }
+
+    // =========================================================================
+    // 3. การลบคำร้องและไฟล์แนบ (Delete)
+    // =========================================================================
+    function openDeleteModal(id) {
+      const item = allRequests.find(r => String(r.id) === String(id));
+      if (!item) return;
+
+      deleteTarget = {
+        id: item.id,
+        filePath: item.file_path || null
+      };
+
+      document.getElementById('deleteModalDesc').innerHTML = `
+        คุณต้องการลบคำร้องของ <strong class="text-slate-900">${escapeHtml(item.student_name)}</strong> 
+        (${escapeHtml(item.student_code)}) ใช่หรือไม่?<br>
+        <span class="text-xs text-red-600 mt-1 inline-block">การดำเนินการนี้ไม่สามารถย้อนกลับได้ และไฟล์แนบที่เกี่ยวข้องจะถูกลบออกจากระบบด้วย</span>
+      `;
+
+      document.getElementById('deleteModal').classList.remove('hidden');
+    }
+
+    function closeDeleteModal() {
+      document.getElementById('deleteModal').classList.add('hidden');
+      deleteTarget = { id: null, filePath: null };
+    }
+
+    async function confirmDeleteRequest() {
+      if (!deleteTarget.id || !supabaseClient) return;
+
+      setDeleting(true);
+
+      try {
+        // 1. หากมีไฟล์แนบ ให้ลบออกจาก Storage ก่อน
+        if (deleteTarget.filePath) {
+          const { error: storageError } = await supabaseClient.storage
+            .from(BUCKET_NAME)
+            .remove([deleteTarget.filePath]);
+
+          if (storageError) {
+            throw new Error(`ลบไฟล์แนบไม่สำเร็จ: ${storageError.message}`);
+          }
+        }
+
+        // 2. ลบข้อมูลออกจากตาราง requests
+        const { error: dbError } = await supabaseClient
+          .from(TABLE_NAME)
+          .delete()
+          .eq('id', deleteTarget.id);
+
+        if (dbError) {
+          throw new Error(`ลบข้อมูลคำร้องไม่สำเร็จ: ${dbError.message}`);
+        }
+
+        closeDeleteModal();
+        await fetchRequests();
+        showAlert('success', 'ลบคำร้องสำเร็จ', 'ลบข้อมูลคำร้องและไฟล์แนบออกจากระบบเรียบร้อยแล้ว');
+      } catch (err) {
+        console.error('Delete error:', err);
+        closeDeleteModal();
+        showAlert('error', 'เกิดข้อผิดพลาดในการลบคำร้อง', err.message || 'ไม่สามารถลบข้อมูลได้');
+      } finally {
+        setDeleting(false);
+      }
+    }
+
+    // =========================================================================
+    // 4. ฟังก์ชันช่วยเหลือด้าน UI และการแสดงผล (Helpers)
+    // =========================================================================
+
+    /**
+     * แปลงวันที่ ISO เป็นรูปแบบไทย (เช่น 9 ธ.ค. 2569 10:07 น.)
+     */
+    function formatThaiDateTime(isoString) {
+      if (!isoString) return '-';
+      try {
+        const date = new Date(isoString);
+        const datePart = date.toLocaleDateString('th-TH', {
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric'
+        });
+        const timePart = date.toLocaleTimeString('th-TH', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false
+        });
+        return `${datePart} ${timePart} น.`;
+      } catch (e) {
+        return isoString;
+      }
+    }
+
+    /**
+     * สร้าง HTML ป้ายสถานะ (Badge) ตามสีที่กำหนด
+     */
+    function getStatusBadgeHtml(status) {
+      switch (status) {
+        case 'รอดำเนินการ':
+          return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>รอดำเนินการ
+                  </span>`;
+        case 'กำลังดำเนินการ':
+          return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>กำลังดำเนินการ
+                  </span>`;
+        case 'เสร็จสิ้น':
+          return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>เสร็จสิ้น
+                  </span>`;
+        default:
+          return `<span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700">
+                    ${escapeHtml(status || 'ไม่ระบุ')}
+                  </span>`;
+      }
+    }
+
+    /**
+     * แสดงกล่องแจ้งเตือนด้านบนของหน้าเว็บ
+     */
+    function showAlert(type, title, message) {
+      const container = document.getElementById('alertContainer');
+      const iconEl = document.getElementById('alertIcon');
+      const titleEl = document.getElementById('alertTitle');
+      const msgEl = document.getElementById('alertMessage');
+
+      container.className = 'rounded-2xl p-4 border shadow-sm transition-all';
+
+      if (type === 'error') {
+        container.classList.add('bg-red-50', 'border-red-200', 'text-red-900');
+        iconEl.innerHTML = `<svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`;
+      } else if (type === 'success') {
+        container.classList.add('bg-emerald-50', 'border-emerald-200', 'text-emerald-900');
+        iconEl.innerHTML = `<svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`;
+      } else {
+        container.classList.add('bg-amber-50', 'border-amber-200', 'text-amber-900');
+        iconEl.innerHTML = `<svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`;
+      }
+
+      titleEl.textContent = title;
+      msgEl.textContent = message;
+      container.classList.remove('hidden');
+
+      if (type === 'success') {
+        setTimeout(() => {
+          hideAlert();
+        }, 4500);
+      }
+    }
+
+    function hideAlert() {
+      document.getElementById('alertContainer').classList.add('hidden');
+    }
+
+    function showModalError(text) {
+      const box = document.getElementById('modalError');
+      document.getElementById('modalErrorText').textContent = text;
+      box.classList.remove('hidden');
+    }
+
+    function hideModalError() {
+      document.getElementById('modalError').classList.add('hidden');
+    }
+
+    function setLoading(isLoading) {
+      const loadingEl = document.getElementById('loadingState');
+      const tableEl = document.getElementById('tableWrapper');
+      const emptyEl = document.getElementById('emptyState');
+      const refreshIcon = document.getElementById('refreshIcon');
+
+      if (isLoading) {
+        loadingEl.classList.remove('hidden');
+        tableEl.classList.add('hidden');
+        emptyEl.classList.add('hidden');
+        refreshIcon.classList.add('animate-spin');
+      } else {
+        loadingEl.classList.add('hidden');
+        refreshIcon.classList.remove('animate-spin');
+      }
+    }
+
+    function setSubmitting(isSubmitting, buttonLabel) {
+      const btnSubmit = document.getElementById('btnSubmitForm');
+      const btnCancel = document.getElementById('btnCancelModal');
+      const spinner = document.getElementById('submitSpinner');
+      const textEl = document.getElementById('submitBtnText');
+
+      btnSubmit.disabled = isSubmitting;
+      btnCancel.disabled = isSubmitting;
+      textEl.textContent = buttonLabel;
+
+      if (isSubmitting) {
+        spinner.classList.remove('hidden');
+      } else {
+        spinner.classList.add('hidden');
+      }
+    }
+
+    function setDeleting(isDeleting) {
+      const btnConfirm = document.getElementById('btnConfirmDelete');
+      const btnCancel = document.getElementById('btnCancelDelete');
+      const spinner = document.getElementById('deleteSpinner');
+      const textEl = document.getElementById('deleteBtnText');
+
+      btnConfirm.disabled = isDeleting;
+      btnCancel.disabled = isDeleting;
+      textEl.textContent = isDeleting ? 'กำลังลบ...' : 'ยืนยันการลบ';
+
+      if (isDeleting) {
+        spinner.classList.remove('hidden');
+      } else {
+        spinner.classList.add('hidden');
+      }
+    }
+
+    /**
+     * ป้องกัน XSS เมื่อแสดงข้อความจากผู้ใช้ลงใน HTML
+     */
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+  </script>
+</body>
+</html>
